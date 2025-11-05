@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Roleta Invisível — Exemplo Funcional (GitHub Pages)</title>
+<style>
+  * { box-sizing: border-box; }
+  html,body { height: 100%; margin: 0; }
+  body {
+    font-family: "Arial", sans-serif;
+    background: radial-gradient(circle at center, #ffc0cb, #ff69b4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Container inicial (botão) */
+  .container {
+    position: relative;
+    z-index: 100; /* garante que esteja por cima até o clique */
+    text-align: center;
+    color: #fff;
+    padding: 24px;
+  }
+  .container h1 {
+    margin: 0 0 18px 0;
+    font-size: 1.6rem;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  }
+  #botao {
+    background: #fff;
+    color: #ff2e8a;
+    border: none;
+    padding: 12px 22px;
+    font-size: 1rem;
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 8px 18px rgba(0,0,0,0.15);
+  }
+  #botao:active { transform: translateY(1px); }
+
+  /* Painel de resultado fullscreen */
+  .resultado {
+    position: fixed;
+    inset: 0; /* top:0;left:0;bottom:0;right:0 */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 500ms ease;
+    z-index: 10;
+    background: black;
+  }
+  .resultado.show {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* imagem cobre o fundo */
+  .img-cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 0;
+  }
+
+  /* Texto por cima da imagem */
+  .texto-over {
+    position: relative;
+    z-index: 2;
+    color: #fff;
+    font-size: clamp(1.2rem, 2.6vw, 3rem);
+    text-align: center;
+    padding: 16px 24px;
+    border-radius: 12px;
+    background: rgba(0,0,0,0.45); /* deixa o texto legível */
+    box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+    max-width: 90%;
+  }
+
+  @media (max-width: 480px) {
+    .texto-over { font-size: 1.2rem; padding: 12px; }
+    #botao { padding: 10px 16px; }
+  }
+
+  /* feedback simples no canto para debug (mostrado no GH Pages) */
+  #debugBox {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    background: rgba(0,0,0,0.6);
+    color: white;
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    z-index: 9999;
+    max-width: 320px;
+  }
+</style>
+</head>
+<body>
+  <div class="container" id="inicio" aria-hidden="false">
+    <h1>✨ A principal escolha da sua vida, não é sua ✨</h1>
+    <button id="botao" aria-label="Descobrir destino">Descubra agora</button>
+  </div>
+
+  <div class="resultado" id="resultado" role="region" aria-hidden="true" aria-live="polite">
+    <img id="imagemResultado" class="img-cover" alt="">
+    <div id="textoResultado" class="texto-over" aria-atomic="true"></div>
+  </div>
+
+  <!-- fallback audio (base64 curto) caso WebAudio falhe -->
+  <audio id="fallbackSim" preload="auto">
+    <source src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YRAAAAAA" type="audio/wav">
+  </audio>
+  <audio id="fallbackNao" preload="auto">
+    <source src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YRAAAAAA" type="audio/wav">
+  </audio>
+
+  <!-- box de debug visível (ajuda muito no Pages) -->
+  <div id="debugBox">Debug: aguardando clique...</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  console.log('DOM carregado — iniciando script.');
+  const debugBox = document.getElementById('debugBox');
+
+  /* 1) Data-URLs SVG (garantido carregar em qualquer lugar) */
+  const svgSim = encodeURIComponent(`
+    <svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'>
+      <defs><linearGradient id='g' x1='0' x2='1'><stop offset='0' stop-color='#ff5ca8'/><stop offset='1' stop-color='#ffd166'/></linearGradient></defs>
+      <rect width='100%' height='100%' fill='url(#g)'/>
+      <g transform='translate(800 450)'><text x='0' y='0' font-size='120' font-weight='700' text-anchor='middle' fill='white' font-family='Arial, sans-serif'>💖 Bad Ending 💖</text></g>
+    </svg>
+  `);
+  const svgNao = encodeURIComponent(`
+    <svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'>
+      <defs><linearGradient id='b' x1='0' x2='1'><stop offset='0' stop-color='#4da6ff'/><stop offset='1' stop-color='#7ee8fa'/></linearGradient></defs>
+      <rect width='100%' height='100%' fill='url(#b)'/>
+      <g transform='translate(800 450)'><text x='0' y='0' font-size='100' font-weight='700' text-anchor='middle' fill='white' font-family='Arial, sans-serif'>😎 Neutral Ending 😎</text></g>
+    </svg>
+  `);
+  const dataUrlSim = `data:image/svg+xml;charset=utf-8,${svgSim}`;
+  const dataUrlNao = `data:image/svg+xml;charset=utf-8,${svgNao}`;
+
+  /* 2) Seletores DOM */
+  const botao = document.getElementById('botao');
+  const inicio = document.getElementById('inicio');
+  const resultadoDiv = document.getElementById('resultado');
+  const imagemResultado = document.getElementById('imagemResultado');
+  const textoResultado = document.getElementById('textoResultado');
+  const fallbackSim = document.getElementById('fallbackSim');
+  const fallbackNao = document.getElementById('fallbackNao');
+
+  /* 3) WebAudio setup (resumido) */
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+  function ensureAudioCtx() { if (!audioCtx) audioCtx = new AudioCtx(); }
+
+  function playSimWebAudio() {
+    ensureAudioCtx();
+    const now = audioCtx.currentTime;
+    const freqs = [440, 660, 880];
+    freqs.forEach((f,i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.value = f;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      const start = now + i*0.12; const dur = 0.25;
+      gain.gain.setValueAtTime(0,start);
+      gain.gain.linearRampToValueAtTime(0.35,start+0.01);
+      gain.gain.linearRampToValueAtTime(0.0001,start+dur);
+      osc.start(start); osc.stop(start+dur+0.02);
+    });
+  }
+
+  function playNaoWebAudio() {
+    ensureAudioCtx();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square'; osc.frequency.value = 110;
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.45, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    osc.start(now); osc.stop(now + 0.4);
+  }
+
+  /* 4) Preload imagens (data URLs carregam imediatamente mas garantimos onload) */
+  const preloadSim = new Image();
+  const preloadNao = new Image();
+  preloadSim.src = dataUrlSim;
+  preloadNao.src = dataUrlNao;
+  preloadSim.onload = () => console.log('Preload SIM ok');
+  preloadNao.onload = () => console.log('Preload NAO ok');
+
+  /* 5) Fluxo principal (robusto para GitHub Pages) */
+  function executarFluxo() {
+    debugBox.textContent = 'Executando fluxo...';
+    console.log('Clique detectado — executandoFluxo()');
+
+    // desabilita botão
+    botao.disabled = true;
+
+    // garante AudioContext resumido — necessário em alguns browsers
+    try {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().then(() => console.log('audioCtx resumed'));
+      }
+    } catch (err) { console.warn('resume audioCtx falhou (antes de criar):', err); }
+
+    // animação de fade do inicio
+    inicio.style.transition = 'opacity 350ms ease';
+    inicio.style.opacity = '0';
+
+    setTimeout(() => {
+      inicio.style.display = 'none';
+
+      // sorteio 75% / 25% (SIM = 75%)
+      const rand = Math.random();
+      const ehSim = rand < 0.75;
+      debugBox.textContent = `Sorteio: ${rand.toFixed(3)} — ehSim=${ehSim}`;
+
+      const mensagem = ehSim ? '💖 SIM, VOCÊ É GAY 💖' : '😎 NÃO, VOCÊ NÃO É GAY 😎';
+      const imagemUrl = ehSim ? dataUrlSim : dataUrlNao;
+
+      // suspense curto
+      setTimeout(() => {
+        imagemResultado.src = imagemUrl;
+        textoResultado.textContent = mensagem;
+
+        // mostra painel
+        resultadoDiv.classList.add('show');
+        resultadoDiv.setAttribute('aria-hidden', 'false');
+
+        // Tenta WebAudio; se falhar, usa fallback <audio>
+        try {
+          // se audioCtx não existir, cria e resume (garantido via interação)
+          ensureAudioCtx();
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().then(() => {
+              console.log('audioCtx resumed após clique');
+              if (ehSim) playSimWebAudio(); else playNaoWebAudio();
+            }).catch((e) => {
+              console.warn('resume falhou:', e);
+              // fallback: tocar elemento <audio>
+              if (ehSim) fallbackSim.play().catch(()=>{}); else fallbackNao.play().catch(()=>{});
+            });
+          } else {
+            if (ehSim) playSimWebAudio(); else playNaoWebAudio();
+          }
+        } catch (err) {
+          console.warn('WebAudio falhou, tocando fallback via <audio>:', err);
+          if (ehSim) fallbackSim.play().catch(()=>{}); else fallbackNao.play().catch(()=>{});
+        }
+
+      }, 700); // suspense
+    }, 300);
+  }
+
+  /* 6) Listener com proteção extra (boa prática no Pages) */
+  botao.addEventListener('click', (ev) => {
+    console.log('Botão clicado (listener principal).');
+    debugBox.textContent = 'Clique recebido — processando...';
+    // criar AudioContext apenas aqui, por garantia
+    try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { console.warn('criar audioCtx falhou:', e); }
+    // executar fluxo
+    executarFluxo();
+  });
+
+  /* 7) Esc para reset (útil durante testes no Pages) */
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      resultadoDiv.classList.remove('show');
+      resultadoDiv.setAttribute('aria-hidden','true');
+      inicio.style.display = 'block';
+      inicio.style.opacity = '1';
+      botao.disabled = false;
+      debugBox.textContent = 'Pronto — aperte o botão.';
+    }
+  });
+
+  // Mensagem inicial
+  debugBox.textContent = 'Pronto — clique no botão para testar.';
+  console.log('Script inicializado, pronto.');
+});
+</script>
+
+</body>
+</html>
